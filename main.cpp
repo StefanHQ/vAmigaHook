@@ -395,6 +395,29 @@ bool calculate_viewport_dimensions(u32 *texture)
 VAmiga *emu=NULL;
 u8 executed_since_last_host_frame=0;
 
+// ---------------------------------------------------------------------------
+// vAmigaWebEd: frame hook
+// When switched on, JS is called once after every completed emulated frame
+// (vAmigaEd._frame in js/vAmiga_ed.js). At that moment the beam has just
+// wrapped to the top of the next frame, i.e. the machine sits in the vertical
+// blank - the safe moment for an editor to change memory and registers.
+// ---------------------------------------------------------------------------
+static bool ed_frame_hook_on = false;
+static i64 ed_last_hooked_frame = -1;
+
+static inline void ed_frame_hook()
+{
+  if (!ed_frame_hook_on) return;
+
+  // computeFrame() normally returns at a frame boundary, but only report
+  // frames that really are new (never twice, never for a half frame).
+  i64 frame = emu->getAgnus().pos.frame;
+  if (frame == ed_last_hooked_frame) return;
+  ed_last_hooked_frame = frame;
+
+  EM_ASM({ if (typeof vAmigaEd !== 'undefined') vAmigaEd._frame($0); }, (double)frame);
+}
+
 // computeFrame() may throw a StateChangeException when the core wants to
 // stop emulation in the middle of a frame (e.g. breakpoint, watchpoint or
 // beam trap). This wraps computeFrame() and reacts to that request by
@@ -417,7 +440,9 @@ static inline void wasm_compute_frame_safe()
     emu->getEmulator().computeFrame();
   } catch (StateChangeException &) {
     emu->getEmulator().pause();
+    return;
   }
+  ed_frame_hook();
 }
 
 extern "C" void wasm_execute()
@@ -472,6 +497,7 @@ extern "C" bool wasm_execute_one_frame()
 
     trapped = true;
   }
+  if (!trapped) ed_frame_hook();
   executed_since_last_host_frame++;
   executed_frame_count++;
   total_executed_frame_count++;
@@ -1279,6 +1305,65 @@ extern "C" void wasm_poke(u32 addr, u8 value)
 {
   if(wrapper == NULL) return;
   wrapper->emu->getMemory().poke8<Accessor::CPU>(addr, value);
+}
+
+// ---------------------------------------------------------------------------
+// vAmigaWebEd: editor access to the emulated Amiga.
+// Thin exports only - the JS API on top of them lives in js/vAmiga_ed.js.
+// ---------------------------------------------------------------------------
+
+// Location and size of chip RAM and slow RAM inside the wasm heap, so JS can
+// read and write them directly (no call per byte, no hardware side effects).
+// The pointers change when the memory layout is reconfigured, and the JS heap
+// view changes when the wasm memory grows: JS must ask again before each use.
+extern "C" u32 wasm_ed_chip_ptr()
+{
+  if(wrapper == NULL) return 0;
+  return (u32)(uintptr_t)wrapper->emu->getMemory().chip;
+}
+
+extern "C" u32 wasm_ed_chip_size()
+{
+  if(wrapper == NULL) return 0;
+  auto &mem = wrapper->emu->getMemory();
+  return mem.chip ? (u32)mem.chipRamSize() : 0;
+}
+
+extern "C" u32 wasm_ed_slow_ptr()
+{
+  if(wrapper == NULL) return 0;
+  return (u32)(uintptr_t)wrapper->emu->getMemory().slow;
+}
+
+extern "C" u32 wasm_ed_slow_size()
+{
+  if(wrapper == NULL) return 0;
+  auto &mem = wrapper->emu->getMemory();
+  return mem.slow ? (u32)mem.slowRamSize() : 0;
+}
+
+// Writes a custom chip register ($DFF000-$DFF1FE) the way a CPU write does,
+// including all hardware side effects (BLTSIZE starts a blit, COPJMP1
+// restarts the copper, DMACON/INTENA honour the SET/CLR bit, ...).
+// reg can be the register offset ($180) or the full address ($DFF180).
+extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
+{
+  if(wrapper == NULL) return;
+  wrapper->emu->getMemory().pokeCustom16<Accessor::CPU>(reg & 0x1FE, value);
+}
+
+// Reads a custom chip register without side effects. Only the registers that
+// are readable on real hardware return something meaningful (DMACONR, VPOSR,
+// VHPOSR, INTENAR, INTREQR, ...); write-only registers do not read back.
+extern "C" u16 wasm_ed_peek_reg(u32 reg)
+{
+  if(wrapper == NULL) return 0;
+  return wrapper->emu->getMemory().spypeekCustom16(reg & 0x1FE);
+}
+
+extern "C" void wasm_ed_set_frame_hook(int on)
+{
+  ed_frame_hook_on = on != 0;
 }
 
 
