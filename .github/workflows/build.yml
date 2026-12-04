@@ -1,0 +1,60 @@
+# Builds vAmigaWeb with Emscripten on every push / pull request.
+# Pushes to main are also published to GitHub Pages.
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 7.0.1
+          actions-cache-folder: emsdk-cache
+
+      - name: Build
+        run: |
+          mkdir -p build
+          cd build
+          emcmake cmake ..
+          emmake make -j"$(nproc)" vAmiga
+
+      # Same file set as the upstream "publish" target in CMakeLists.txt
+      - name: Assemble site
+        run: |
+          mkdir -p site
+          cp build/vAmiga.html site/index.html
+          cp build/vAmiga.js build/vAmiga.wasm build/sw.js site/
+          cp -r js css img roms sounds site/
+          cp run.html runcbm.html manifest.json site/
+          ls -la site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
