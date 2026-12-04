@@ -1342,14 +1342,57 @@ extern "C" u32 wasm_ed_slow_size()
   return mem.slow ? (u32)mem.slowRamSize() : 0;
 }
 
+// Fast RAM (Zorro II RAM expansion). Its Amiga address is assigned during
+// autoconfig by the ROM, so the base is 0 until the board has been mapped in.
+extern "C" u32 wasm_ed_fast_ptr()
+{
+  if(wrapper == NULL) return 0;
+  return (u32)(uintptr_t)wrapper->emu->getMemory().fast;
+}
+
+extern "C" u32 wasm_ed_fast_size()
+{
+  if(wrapper == NULL) return 0;
+  auto &mem = wrapper->emu->getMemory();
+  return mem.fast ? (u32)mem.fastRamSize() : 0;
+}
+
+extern "C" u32 wasm_ed_fast_base()
+{
+  if(wrapper == NULL) return 0;
+  auto &mem = wrapper->emu->getMemory();
+  if (!mem.fast) return 0;
+  u32 base = mem.fastRamBaseAddr();
+  if (base == 0 || !wrapper->emu->getAmiga().ramExpansion.mappedIn(base)) return 0;
+  return base;
+}
+
 // Writes a custom chip register ($DFF000-$DFF1FE) the way a CPU write does,
 // including all hardware side effects (BLTSIZE starts a blit, COPJMP1
 // restarts the copper, DMACON/INTENA honour the SET/CLR bit, ...).
 // reg can be the register offset ($180) or the full address ($DFF180).
+//
+// Ordering: the core queues a delayed register write by its due time, and of
+// two writes due at the same time the later one is applied FIRST. A real CPU
+// never writes twice in the same instant, but the editor does: all its writes
+// in one frame hook happen at the same emulated moment. So each write in the
+// same instant is stamped one master cycle (1/8 colour clock) after the one
+// before, which keeps the writes in the order they were made.
+static Cycle ed_poke_clock = -1;
+static Cycle ed_poke_seq = 0;
+
 extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
 {
   if(wrapper == NULL) return;
+  auto &agnus = wrapper->emu->getAgnus();
+  if (agnus.clock != ed_poke_clock) {
+    ed_poke_clock = agnus.clock;
+    ed_poke_seq = 0;
+  }
+  agnus.clock += ed_poke_seq;
   wrapper->emu->getMemory().pokeCustom16<Accessor::CPU>(reg & 0x1FE, value);
+  agnus.clock -= ed_poke_seq;
+  ed_poke_seq++;
 }
 
 // Reads a custom chip register without side effects. Only the registers that
