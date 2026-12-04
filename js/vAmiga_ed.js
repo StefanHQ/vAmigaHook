@@ -2,12 +2,14 @@
  * vAmigaWebEd - editor access to the emulated Amiga.
  *
  * Lets a host page (an editor) read and write the running Amiga:
- *   - chip RAM and slow RAM, directly and without hardware side effects
+ *   - chip, slow and fast RAM, directly and without hardware side effects
  *   - custom chip registers, with the side effects a CPU write has
  *   - a callback after every emulated frame (the machine is in vertical blank)
  *
  * Addresses are Amiga addresses: chip RAM starts at $000000, slow RAM at
- * $C00000. All multi-byte values are big-endian, as on the 68000.
+ * $C00000. Fast RAM sits wherever the ROM's autoconfig put it (usually
+ * $200000); fastBase() tells where, and 0 means not mapped in yet.
+ * All multi-byte values are big-endian, as on the 68000.
  *
  * The C++ side of this lives in main.cpp (wasm_ed_* functions).
  */
@@ -28,6 +30,15 @@ var vAmigaEd = (function () {
         if (!ptr || !size) throw new Error("vAmigaEd: slow RAM is not available (not configured?)");
         return Module.HEAPU8.subarray(ptr, ptr + size);
     }
+    function fast() {
+        const ptr = Module._wasm_ed_fast_ptr(), size = Module._wasm_ed_fast_size();
+        if (!ptr || !size) throw new Error("vAmigaEd: fast RAM is not available (not configured?)");
+        return Module.HEAPU8.subarray(ptr, ptr + size);
+    }
+    // Amiga address of fast RAM, or 0 while autoconfig has not mapped it in.
+    function fastBase() {
+        return Module._wasm_ed_fast_base() >>> 0;
+    }
 
     // Maps an Amiga address range onto the RAM that holds it.
     // Returns the RAM view and the offset of addr inside it.
@@ -41,8 +52,13 @@ var vAmigaEd = (function () {
         if (addr >= SLOW_BASE && addr + len <= SLOW_BASE + slow_size) {
             return { ram: slow(), offset: addr - SLOW_BASE };
         }
+        const fast_base = fastBase();
+        const fast_size = Module._wasm_ed_fast_size();
+        if (fast_base && addr >= fast_base && addr + len <= fast_base + fast_size) {
+            return { ram: fast(), offset: addr - fast_base };
+        }
         throw new RangeError("vAmigaEd: $" + addr.toString(16) + " (+" + len +
-            " bytes) is outside chip RAM and slow RAM");
+            " bytes) is outside chip, slow and fast RAM");
     }
 
     function read8(addr) {
@@ -91,6 +107,7 @@ var vAmigaEd = (function () {
 
     // Writes a custom chip register like a CPU write does, with all hardware
     // side effects. reg is the offset ($180) or the full address ($DFF180).
+    // Several writes in one frame hook take effect in the order they are made.
     function pokeReg(reg, value) {
         Module._wasm_ed_poke_reg(reg, value & 0xFFFF);
     }
@@ -126,7 +143,7 @@ var vAmigaEd = (function () {
 
     return {
         SLOW_BASE,
-        chip, slow,
+        chip, slow, fast, fastBase,
         read8, read16, read32, write8, write16, write32,
         readBytes, writeBytes, writeWords,
         pokeReg, peekReg,
