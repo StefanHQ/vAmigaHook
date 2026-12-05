@@ -117,6 +117,12 @@ var vAmigaEd = (function () {
         return Module._wasm_ed_peek_reg(reg) & 0xFFFF;
     }
 
+    // Returns the chip state the emulator actually holds, as text
+    // (Agnus and Denise registers, display window in use, beam position).
+    function debug() {
+        return Module.cwrap('wasm_ed_debug', 'string', [])();
+    }
+
     // Calls callback(frame) after every emulated frame, while the machine is
     // in vertical blank. Returns a function that removes the callback again.
     function onFrame(callback) {
@@ -146,7 +152,7 @@ var vAmigaEd = (function () {
         chip, slow, fast, fastBase,
         read8, read16, read32, write8, write16, write32,
         readBytes, writeBytes, writeWords,
-        pokeReg, peekReg,
+        pokeReg, peekReg, debug,
         onFrame,
         _frame
     };
