@@ -1389,6 +1389,13 @@ extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
     ed_poke_clock = agnus.clock;
     ed_poke_seq = 0;
   }
+  // A write queues at most two delayed changes (Agnus + Denise copy). If the
+  // queue is that full, refuse the write instead of overflowing the buffer.
+  if (agnus.changeRecorder.free() < 2) {
+    EM_ASM({ console.error('vAmigaEd.pokeReg: too many register writes in one instant, $' +
+                           ($0).toString(16) + ' was not written'); }, reg & 0x1FE);
+    return;
+  }
   agnus.clock += ed_poke_seq;
   wrapper->emu->getMemory().pokeCustom16<Accessor::CPU>(reg & 0x1FE, value);
   agnus.clock -= ed_poke_seq;
