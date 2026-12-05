@@ -1372,24 +1372,10 @@ extern "C" u32 wasm_ed_fast_base()
 // including all hardware side effects (BLTSIZE starts a blit, COPJMP1
 // restarts the copper, DMACON/INTENA honour the SET/CLR bit, ...).
 // reg can be the register offset ($180) or the full address ($DFF180).
-//
-// Ordering: the core queues a delayed register write by its due time, and of
-// two writes due at the same time the later one is applied FIRST. A real CPU
-// never writes twice in the same instant, but the editor does: all its writes
-// in one frame hook happen at the same emulated moment. So each write in the
-// same instant is stamped one master cycle (1/8 colour clock) after the one
-// before, which keeps the writes in the order they were made.
-static Cycle ed_poke_clock = -1;
-static Cycle ed_poke_seq = 0;
-
 extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
 {
   if(wrapper == NULL) return;
   auto &agnus = wrapper->emu->getAgnus();
-  if (agnus.clock != ed_poke_clock) {
-    ed_poke_clock = agnus.clock;
-    ed_poke_seq = 0;
-  }
   // A write queues at most two delayed changes (Agnus + Denise copy). If the
   // queue is that full, refuse the write instead of overflowing the buffer.
   if (agnus.changeRecorder.free() < 2) {
@@ -1397,10 +1383,9 @@ extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
                            ($0).toString(16) + ' was not written'); }, reg & 0x1FE);
     return;
   }
-  agnus.clock += ed_poke_seq;
+  // Several writes in the same instant are applied in the order they are
+  // made (the core's sorted queues keep insertion order for equal times).
   wrapper->emu->getMemory().pokeCustom16<Accessor::CPU>(reg & 0x1FE, value);
-  agnus.clock -= ed_poke_seq;
-  ed_poke_seq++;
 }
 
 // Reads a custom chip register without side effects. Only the registers that
