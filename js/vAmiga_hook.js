@@ -1,5 +1,5 @@
 /*
- * vAmigaWebEd - editor access to the emulated Amiga.
+ * vAmigaHook - editor access to the emulated Amiga.
  *
  * Lets a host page (an editor) read and write the running Amiga:
  *   - chip, slow and fast RAM, directly and without hardware side effects
@@ -11,9 +11,9 @@
  * $200000); fastBase() tells where, and 0 means not mapped in yet.
  * All multi-byte values are big-endian, as on the 68000.
  *
- * The C++ side of this lives in main.cpp (wasm_ed_* functions).
+ * The C++ side of this lives in main.cpp (wasm_hook_* functions).
  */
-var vAmigaEd = (function () {
+var vAmigaHook = (function () {
     const SLOW_BASE = 0xC00000;
     const frame_callbacks = [];
 
@@ -21,31 +21,31 @@ var vAmigaEd = (function () {
     // replaced when the wasm memory grows, and the RAM pointers move when the
     // emulated machine is reconfigured.
     function chip() {
-        const ptr = Module._wasm_ed_chip_ptr(), size = Module._wasm_ed_chip_size();
-        if (!ptr || !size) throw new Error("vAmigaEd: chip RAM is not available (emulator not started?)");
+        const ptr = Module._wasm_hook_chip_ptr(), size = Module._wasm_hook_chip_size();
+        if (!ptr || !size) throw new Error("vAmigaHook: chip RAM is not available (emulator not started?)");
         return Module.HEAPU8.subarray(ptr, ptr + size);
     }
     function slow() {
-        const ptr = Module._wasm_ed_slow_ptr(), size = Module._wasm_ed_slow_size();
-        if (!ptr || !size) throw new Error("vAmigaEd: slow RAM is not available (not configured?)");
+        const ptr = Module._wasm_hook_slow_ptr(), size = Module._wasm_hook_slow_size();
+        if (!ptr || !size) throw new Error("vAmigaHook: slow RAM is not available (not configured?)");
         return Module.HEAPU8.subarray(ptr, ptr + size);
     }
     function fast() {
-        const ptr = Module._wasm_ed_fast_ptr(), size = Module._wasm_ed_fast_size();
-        if (!ptr || !size) throw new Error("vAmigaEd: fast RAM is not available (not configured?)");
+        const ptr = Module._wasm_hook_fast_ptr(), size = Module._wasm_hook_fast_size();
+        if (!ptr || !size) throw new Error("vAmigaHook: fast RAM is not available (not configured?)");
         return Module.HEAPU8.subarray(ptr, ptr + size);
     }
     // Amiga address of fast RAM, or 0 while autoconfig has not mapped it in.
     function fastBase() {
-        return Module._wasm_ed_fast_base() >>> 0;
+        return Module._wasm_hook_fast_base() >>> 0;
     }
 
     // Maps an Amiga address range onto the RAM that holds it.
     // Returns the RAM view and the offset of addr inside it.
     function locate(addr, len) {
         addr = addr >>> 0;
-        const chip_size = Module._wasm_ed_chip_size();
-        const slow_size = Module._wasm_ed_slow_size();
+        const chip_size = Module._wasm_hook_chip_size();
+        const slow_size = Module._wasm_hook_slow_size();
         if (addr + len <= chip_size) {
             return { ram: chip(), offset: addr };
         }
@@ -53,11 +53,11 @@ var vAmigaEd = (function () {
             return { ram: slow(), offset: addr - SLOW_BASE };
         }
         const fast_base = fastBase();
-        const fast_size = Module._wasm_ed_fast_size();
+        const fast_size = Module._wasm_hook_fast_size();
         if (fast_base && addr >= fast_base && addr + len <= fast_base + fast_size) {
             return { ram: fast(), offset: addr - fast_base };
         }
-        throw new RangeError("vAmigaEd: $" + addr.toString(16) + " (+" + len +
+        throw new RangeError("vAmigaHook: $" + addr.toString(16) + " (+" + len +
             " bytes) is outside chip, slow and fast RAM");
     }
 
@@ -109,40 +109,40 @@ var vAmigaEd = (function () {
     // side effects. reg is the offset ($180) or the full address ($DFF180).
     // Several writes in one frame hook take effect in the order they are made.
     function pokeReg(reg, value) {
-        Module._wasm_ed_poke_reg(reg, value & 0xFFFF);
+        Module._wasm_hook_poke_reg(reg, value & 0xFFFF);
     }
     // Reads a custom chip register without side effects. Only registers that
     // are readable on real hardware return a meaningful value.
     function peekReg(reg) {
-        return Module._wasm_ed_peek_reg(reg) & 0xFFFF;
+        return Module._wasm_hook_peek_reg(reg) & 0xFFFF;
     }
 
     // Returns the chip state the emulator actually holds, as text
     // (Agnus and Denise registers, display window in use, beam position).
     function debug() {
-        return Module.cwrap('wasm_ed_debug', 'string', [])();
+        return Module.cwrap('wasm_hook_debug', 'string', [])();
     }
 
     // Calls callback(frame) after every emulated frame, while the machine is
     // in vertical blank. Returns a function that removes the callback again.
     function onFrame(callback) {
         frame_callbacks.push(callback);
-        Module._wasm_ed_set_frame_hook(1);
+        Module._wasm_hook_set_frame_hook(1);
         return function () {
             const i = frame_callbacks.indexOf(callback);
             if (i >= 0) frame_callbacks.splice(i, 1);
-            if (frame_callbacks.length == 0) Module._wasm_ed_set_frame_hook(0);
+            if (frame_callbacks.length == 0) Module._wasm_hook_set_frame_hook(0);
         };
     }
 
-    // Called by the emulator core (main.cpp, ed_frame_hook).
+    // Called by the emulator core (main.cpp, hook_frame_cb).
     function _frame(frame) {
         for (const callback of frame_callbacks.slice()) {
             try {
                 callback(frame);
             } catch (e) {
                 // an error must never travel back into the emulator core
-                console.error("vAmigaEd: frame callback failed", e);
+                console.error("vAmigaHook: frame callback failed", e);
             }
         }
     }
