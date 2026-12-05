@@ -1,3 +1,4 @@
+#include <sstream>
 /*!
  * @file        main.cpp
  * @author      mithrendal and Dirk W. Hoffmann, www.dirkwhoffmann.de
@@ -1409,6 +1410,30 @@ extern "C" u16 wasm_ed_peek_reg(u32 reg)
 {
   if(wrapper == NULL) return 0;
   return wrapper->emu->getMemory().spypeekCustom16(reg & 0x1FE);
+}
+
+// Debug readout: the chip state the emulator actually holds, as text, from
+// vAmiga's own state dumps (Agnus and Denise registers, plus the display
+// window Denise is really using).
+extern "C" const char* wasm_ed_debug()
+{
+  static std::string text;
+  if(wrapper == NULL) return "";
+  std::stringstream ss;
+  auto &agnus = wrapper->emu->getAgnus();
+  auto &denise = wrapper->emu->getDenise();
+  ss << "--- Agnus" << std::endl;
+  agnus.dump(Category::Registers, ss);
+  ss << "--- Agnus sequencer" << std::endl;
+  agnus.sequencer.dump(Category::Registers, ss);
+  ss << "--- Denise" << std::endl;
+  denise.dump(Category::Registers, ss);
+  ss << "--- Denise display window in use (lores hpos)" << std::endl;
+  ss << "hstrt " << std::hex << (denise.hstrt / 4) << "  hstop " << (denise.hstop / 4) << std::endl;
+  ss << "--- Beam" << std::endl;
+  ss << "frame " << std::dec << agnus.pos.frame << "  v " << agnus.pos.v << "  h " << agnus.pos.h << std::endl;
+  text = ss.str();
+  return text.c_str();
 }
 
 extern "C" void wasm_ed_set_frame_hook(int on)
