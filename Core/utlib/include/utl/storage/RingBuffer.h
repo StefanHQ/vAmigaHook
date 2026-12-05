@@ -476,8 +476,11 @@ struct SortedRingBuffer : public RingBuffer<T, capacity>
             // Get the index of the preceeding element
             auto p = this->prev(oldw);
 
-            // Exit the loop once we've found the correct position
-            if (key > keys[p]) break;
+            // Exit the loop once we've found the correct position. Elements
+            // with equal keys keep their insertion order (vAmigaWebEd: the
+            // editor makes many register writes at the same moment, and the
+            // later one has to win).
+            if (key >= keys[p]) break;
 
             // Otherwise, swap elements
             std::swap(this->elements[oldw], this->elements[p]);
