@@ -477,7 +477,7 @@ struct SortedRingBuffer : public RingBuffer<T, capacity>
             auto p = this->prev(oldw);
 
             // Exit the loop once we've found the correct position. Elements
-            // with equal keys keep their insertion order (vAmigaWebEd: the
+            // with equal keys keep their insertion order (vAmigaHook: the
             // editor makes many register writes at the same moment, and the
             // later one has to win).
             if (key >= keys[p]) break;

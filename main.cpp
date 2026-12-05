@@ -397,26 +397,26 @@ VAmiga *emu=NULL;
 u8 executed_since_last_host_frame=0;
 
 // ---------------------------------------------------------------------------
-// vAmigaWebEd: frame hook
+// vAmigaHook: frame hook
 // When switched on, JS is called once after every completed emulated frame
-// (vAmigaEd._frame in js/vAmiga_ed.js). At that moment the beam has just
+// (vAmigaHook._frame in js/vAmiga_hook.js). At that moment the beam has just
 // wrapped to the top of the next frame, i.e. the machine sits in the vertical
 // blank - the safe moment for an editor to change memory and registers.
 // ---------------------------------------------------------------------------
-static bool ed_frame_hook_on = false;
-static i64 ed_last_hooked_frame = -1;
+static bool hook_frame_cb_on = false;
+static i64 hook_last_frame = -1;
 
-static inline void ed_frame_hook()
+static inline void hook_frame_cb()
 {
-  if (!ed_frame_hook_on) return;
+  if (!hook_frame_cb_on) return;
 
   // computeFrame() normally returns at a frame boundary, but only report
   // frames that really are new (never twice, never for a half frame).
   i64 frame = emu->getAgnus().pos.frame;
-  if (frame == ed_last_hooked_frame) return;
-  ed_last_hooked_frame = frame;
+  if (frame == hook_last_frame) return;
+  hook_last_frame = frame;
 
-  EM_ASM({ if (typeof vAmigaEd !== 'undefined') vAmigaEd._frame($0); }, (double)frame);
+  EM_ASM({ if (typeof vAmigaHook !== 'undefined') vAmigaHook._frame($0); }, (double)frame);
 }
 
 // computeFrame() may throw a StateChangeException when the core wants to
@@ -443,7 +443,7 @@ static inline void wasm_compute_frame_safe()
     emu->getEmulator().pause();
     return;
   }
-  ed_frame_hook();
+  hook_frame_cb();
 }
 
 extern "C" void wasm_execute()
@@ -498,7 +498,7 @@ extern "C" bool wasm_execute_one_frame()
 
     trapped = true;
   }
-  if (!trapped) ed_frame_hook();
+  if (!trapped) hook_frame_cb();
   executed_since_last_host_frame++;
   executed_frame_count++;
   total_executed_frame_count++;
@@ -1309,34 +1309,34 @@ extern "C" void wasm_poke(u32 addr, u8 value)
 }
 
 // ---------------------------------------------------------------------------
-// vAmigaWebEd: editor access to the emulated Amiga.
-// Thin exports only - the JS API on top of them lives in js/vAmiga_ed.js.
+// vAmigaHook: editor access to the emulated Amiga.
+// Thin exports only - the JS API on top of them lives in js/vAmiga_hook.js.
 // ---------------------------------------------------------------------------
 
 // Location and size of chip RAM and slow RAM inside the wasm heap, so JS can
 // read and write them directly (no call per byte, no hardware side effects).
 // The pointers change when the memory layout is reconfigured, and the JS heap
 // view changes when the wasm memory grows: JS must ask again before each use.
-extern "C" u32 wasm_ed_chip_ptr()
+extern "C" u32 wasm_hook_chip_ptr()
 {
   if(wrapper == NULL) return 0;
   return (u32)(uintptr_t)wrapper->emu->getMemory().chip;
 }
 
-extern "C" u32 wasm_ed_chip_size()
+extern "C" u32 wasm_hook_chip_size()
 {
   if(wrapper == NULL) return 0;
   auto &mem = wrapper->emu->getMemory();
   return mem.chip ? (u32)mem.chipRamSize() : 0;
 }
 
-extern "C" u32 wasm_ed_slow_ptr()
+extern "C" u32 wasm_hook_slow_ptr()
 {
   if(wrapper == NULL) return 0;
   return (u32)(uintptr_t)wrapper->emu->getMemory().slow;
 }
 
-extern "C" u32 wasm_ed_slow_size()
+extern "C" u32 wasm_hook_slow_size()
 {
   if(wrapper == NULL) return 0;
   auto &mem = wrapper->emu->getMemory();
@@ -1345,20 +1345,20 @@ extern "C" u32 wasm_ed_slow_size()
 
 // Fast RAM (Zorro II RAM expansion). Its Amiga address is assigned during
 // autoconfig by the ROM, so the base is 0 until the board has been mapped in.
-extern "C" u32 wasm_ed_fast_ptr()
+extern "C" u32 wasm_hook_fast_ptr()
 {
   if(wrapper == NULL) return 0;
   return (u32)(uintptr_t)wrapper->emu->getMemory().fast;
 }
 
-extern "C" u32 wasm_ed_fast_size()
+extern "C" u32 wasm_hook_fast_size()
 {
   if(wrapper == NULL) return 0;
   auto &mem = wrapper->emu->getMemory();
   return mem.fast ? (u32)mem.fastRamSize() : 0;
 }
 
-extern "C" u32 wasm_ed_fast_base()
+extern "C" u32 wasm_hook_fast_base()
 {
   if(wrapper == NULL) return 0;
   auto &mem = wrapper->emu->getMemory();
@@ -1372,14 +1372,14 @@ extern "C" u32 wasm_ed_fast_base()
 // including all hardware side effects (BLTSIZE starts a blit, COPJMP1
 // restarts the copper, DMACON/INTENA honour the SET/CLR bit, ...).
 // reg can be the register offset ($180) or the full address ($DFF180).
-extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
+extern "C" void wasm_hook_poke_reg(u32 reg, u16 value)
 {
   if(wrapper == NULL) return;
   auto &agnus = wrapper->emu->getAgnus();
   // A write queues at most two delayed changes (Agnus + Denise copy). If the
   // queue is that full, refuse the write instead of overflowing the buffer.
   if (agnus.changeRecorder.free() < 2) {
-    EM_ASM({ console.error('vAmigaEd.pokeReg: too many register writes in one instant, $' +
+    EM_ASM({ console.error('vAmigaHook.pokeReg: too many register writes in one instant, $' +
                            ($0).toString(16) + ' was not written'); }, reg & 0x1FE);
     return;
   }
@@ -1391,7 +1391,7 @@ extern "C" void wasm_ed_poke_reg(u32 reg, u16 value)
 // Reads a custom chip register without side effects. Only the registers that
 // are readable on real hardware return something meaningful (DMACONR, VPOSR,
 // VHPOSR, INTENAR, INTREQR, ...); write-only registers do not read back.
-extern "C" u16 wasm_ed_peek_reg(u32 reg)
+extern "C" u16 wasm_hook_peek_reg(u32 reg)
 {
   if(wrapper == NULL) return 0;
   return wrapper->emu->getMemory().spypeekCustom16(reg & 0x1FE);
@@ -1400,7 +1400,7 @@ extern "C" u16 wasm_ed_peek_reg(u32 reg)
 // Debug readout: the chip state the emulator actually holds, as text, from
 // vAmiga's own state dumps (Agnus and Denise registers, plus the display
 // window Denise is really using).
-extern "C" const char* wasm_ed_debug()
+extern "C" const char* wasm_hook_debug()
 {
   static std::string text;
   if(wrapper == NULL) return "";
@@ -1421,9 +1421,9 @@ extern "C" const char* wasm_ed_debug()
   return text.c_str();
 }
 
-extern "C" void wasm_ed_set_frame_hook(int on)
+extern "C" void wasm_hook_set_frame_hook(int on)
 {
-  ed_frame_hook_on = on != 0;
+  hook_frame_cb_on = on != 0;
 }
 
 

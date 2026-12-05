@@ -97,8 +97,8 @@ public:
     Cycle nextTrigger = NEVER;
     
     // Pending register changes
-    // vAmigaWebEd: 8 entries are enough for a real CPU, whose writes take
-    // time. The editor (main.cpp, wasm_ed_poke_reg) makes all its writes in
+    // vAmigaHook: 8 entries are enough for a real CPU, whose writes take
+    // time. The editor (main.cpp, wasm_hook_poke_reg) makes all its writes in
     // the same instant, which overflowed the buffer and lost writes.
     RegChangeRecorder<256> changeRecorder;
 

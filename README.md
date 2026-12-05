@@ -9,9 +9,9 @@ Live build: https://stefanhq.github.io/vAmigaHook/
 Used by [ASCO](https://github.com/StefanHQ/ASCO) (Amiga Creator Studio), an editor that drives the
 emulated Amiga from JS. Any tool can use the hooks: debuggers, trainers, automated tests, AI agents.
 
-## The `vAmigaEd` API
+## The `vAmigaHook` API
 
-Available as `window.vAmigaEd` in the emulator page (same-origin frames can reach it too).
+Available as `window.vAmigaHook` in the emulator page (same-origin frames can reach it too).
 
 | Call | What it does |
 |---|---|
@@ -22,11 +22,11 @@ Available as `window.vAmigaEd` in the emulator page (same-origin frames can reac
 | `onFrame(cb)` | Call `cb` after every emulated frame (in vertical blank); returns a remover |
 | `debug()` | Text dump of the chip registers the emulator really holds |
 
-Code: `js/vAmiga_ed.js` (JS side), `main.cpp` (`wasm_ed_*` exports).
+Code: `js/vAmiga_hook.js` (JS side), `main.cpp` (`wasm_hook_*` exports).
 
 ## Changes against vAmigaWeb
 
-- The `vAmigaEd` API and the frame hook (above).
+- The `vAmigaHook` API and the frame hook (above).
 - **Fix:** register changes due at the same moment were applied newest-first; now in order
   (`SortedRingBuffer::insert`). This could leave a stale display window after several writes.
 - The register-change queue holds 256 entries instead of 8, so many writes in one frame are not lost.
